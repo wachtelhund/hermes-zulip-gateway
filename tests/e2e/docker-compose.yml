@@ -1,0 +1,64 @@
+# Self-hosted Zulip stack for live end-to-end testing of the gateway.
+#
+#   docker compose -f tests/e2e/docker-compose.yml up -d
+#   # wait for http://localhost:18080 then provision a realm + bot:
+#   docker compose -f tests/e2e/docker-compose.yml exec -T zulip \
+#       /home/zulip/deployments/current/manage.py shell < tests/e2e/provision.py
+#   HERMES_AGENT=~/.hermes/hermes-agent PYTHONPATH=$HERMES_AGENT \
+#       "$HERMES_AGENT/venv/bin/python" tests/e2e/test_live.py
+#   docker compose -f tests/e2e/docker-compose.yml down -v
+#
+# Based on the official zulip/docker-zulip topology, trimmed for testing.
+services:
+  database:
+    image: zulip/zulip-postgresql:14
+    environment:
+      POSTGRES_DB: zulip
+      POSTGRES_USER: zulip
+      POSTGRES_PASSWORD: zulip_db_pass
+
+  memcached:
+    image: memcached:alpine
+    command: ["sh", "-euc", "exec memcached -S"]
+    environment:
+      SASL_CONF_PATH: /home/memcache/memcached.conf
+      MEMCACHED_SASL_PWDB: /home/memcache/memcached-sasl-db
+      MEMCACHED_PASSWORD: memcached_pass
+
+  rabbitmq:
+    image: rabbitmq:3.12
+    environment:
+      RABBITMQ_DEFAULT_USER: zulip
+      RABBITMQ_DEFAULT_PASS: rabbitmq_pass
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--requirepass", "redis_pass"]
+
+  zulip:
+    image: zulip/docker-zulip:9.0-0
+    ports:
+      - "18080:80"
+    environment:
+      DB_HOST: database
+      DB_HOST_PORT: "5432"
+      DB_USER: zulip
+      SECRETS_postgres_password: zulip_db_pass
+      SECRETS_memcached_password: memcached_pass
+      SECRETS_rabbitmq_password: rabbitmq_pass
+      SECRETS_redis_password: redis_pass
+      SECRETS_secret_key: "a_very_long_random_secret_key_for_testing_only_0123456789"
+      SETTING_MEMCACHED_LOCATION: memcached:11211
+      SETTING_RABBITMQ_HOST: rabbitmq
+      SETTING_REDIS_HOST: redis
+      SETTING_EXTERNAL_HOST: localhost:18080
+      SETTING_ZULIP_ADMINISTRATOR: admin@example.com
+      SETTING_EMAIL_HOST: ""
+      DISABLE_HTTPS: "True"
+      SSL_CERTIFICATE_GENERATION: self-signed
+      ZULIP_AUTH_BACKENDS: EmailAuthBackend
+    depends_on:
+      - database
+      - memcached
+      - rabbitmq
+      - redis
